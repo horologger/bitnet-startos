@@ -14,7 +14,10 @@ export const manifest = setupManifest({
   volumes: ['main'],
   images: {
     bitnet: {
-      source: { dockerTag: 'ghcr.io/kth8/bitnet:latest' },
+      // Built from the local Dockerfile: extends ghcr.io/kth8/bitnet:latest
+      // with the `llama-server` binary so we can expose an OpenAI-compatible
+      // HTTP API. See /Dockerfile at the repo root.
+      source: { dockerBuild: {} },
       arch: ['x86_64'],
     },
   },

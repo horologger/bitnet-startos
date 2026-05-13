@@ -1,18 +1,32 @@
+import { storeJson } from './fileModels/store.json'
 import { i18n } from './i18n'
 import { sdk } from './sdk'
-import { bakedInModelPath, imageId, modelsDir } from './utils'
+import {
+  apiPort,
+  defaultCtxSize,
+  defaultModelPath,
+  defaultNPredict,
+  defaultThreads,
+  imageId,
+  llamaServerPath,
+  modelsDir,
+} from './utils'
 
 export const main = sdk.setupMain(async ({ effects }) => {
-  /**
-   * ======================== Setup ========================
-   *
-   * BitNet's upstream image (`ghcr.io/kth8/bitnet`) builds only `llama-cli` —
-   * there is no server and the default `CMD` is an interactive REPL that reads
-   * stdin, which a StartOS daemon cannot provide. So the `main` daemon is just a
-   * long-lived no-op (`tail -f /dev/null`) that keeps the container alive; the
-   * user drives inference via `start-cli package attach bitnet`.
-   */
-  console.info(i18n('Starting BitNet (keep-alive container)'))
+  console.info(i18n('Starting BitNet llama-server'))
+
+  // Reactive reads: the daemon restarts when any of these change (e.g. from
+  // the Configure action). Use `.const(effects)` here in main.ts only — `.once()`
+  // is required in setupOnInit / action metadata callbacks (see the lesson
+  // recorded in spaces-startos: `write after const` cancels the enclosing init).
+  const modelPath =
+    (await storeJson.read((s) => s.modelPath).const(effects)) ?? defaultModelPath
+  const ctxSize =
+    (await storeJson.read((s) => s.ctxSize).const(effects)) ?? defaultCtxSize
+  const threads =
+    (await storeJson.read((s) => s.threads).const(effects)) ?? defaultThreads
+  const nPredict =
+    (await storeJson.read((s) => s.nPredict).const(effects)) ?? defaultNPredict
 
   const sub = await sdk.SubContainer.of(
     effects,
@@ -26,28 +40,36 @@ export const main = sdk.setupMain(async ({ effects }) => {
     'bitnet-sub',
   )
 
-  /**
-   * ======================== Daemons ========================
-   */
   return sdk.Daemons.of(effects).addDaemon('primary', {
     subcontainer: sub,
-    // `tail -f /dev/null` is bulletproof on BusyBox ash; `sleep infinity` is
-    // not. Runs as root (the image's default user; no override).
-    exec: { command: ['tail', '-f', '/dev/null'] },
+    exec: {
+      // llama-server is the OpenAI-compatible HTTP server from llama.cpp,
+      // built with BitNet's TL2 kernels in our /Dockerfile. `--host 0.0.0.0`
+      // because StartOS handles LAN/Tor/tunnel exposure via bindPort. `-cb`
+      // enables continuous batching (matches upstream's run_inference_server.py
+      // default). `-ngl 0` forces CPU-only (no GPU layers).
+      command: [
+        llamaServerPath,
+        '-m', modelPath,
+        '-c', String(ctxSize),
+        '-t', String(threads),
+        '-n', String(nPredict),
+        '-ngl', '0',
+        '--host', '0.0.0.0',
+        '--port', String(apiPort),
+        '-cb',
+      ],
+    },
     ready: {
-      display: i18n('BitNet'),
-      fn: async () => {
-        const r = await sub.exec(['test', '-f', bakedInModelPath])
-        return r.exitCode === 0
-          ? {
-              result: 'success',
-              message: i18n('Running — attach a shell to run inference'),
-            }
-          : {
-              result: 'failure',
-              message: i18n('BitNet model file not found in the image'),
-            }
-      },
+      display: i18n('OpenAI API'),
+      // 60s grace period: llama-server's model load (mmap + warmup of the
+      // ~1 GB baked-in GGUF) can take a moment on slower disks/CPUs.
+      gracePeriod: 60_000,
+      fn: () =>
+        sdk.healthCheck.checkPortListening(effects, apiPort, {
+          successMessage: i18n('OpenAI-compatible API is ready'),
+          errorMessage: i18n('llama-server is starting…'),
+        }),
     },
     requires: [],
   })
