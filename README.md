@@ -106,6 +106,13 @@ The StartOS UI exposes the API URL on the package page (an `api`-type interface
 shown as a copyable string — typically something like `http://bitnet.local:8080/v1`
 on LAN, plus Tor / tunnel variants if configured). Use that as `OPENAI_BASE_URL`.
 
+**From another service running on the same StartOS server**, use the internal
+hostname `http://bitnet.startos:8080/v1` instead — that's the documented
+inter-service URL pattern (`http://<package-id>.startos:<internal-port>`). The
+calling service should also declare `bitnet` as a dependency in its
+`startos/dependencies.ts` and `manifest/index.ts` so StartOS wires up the
+inter-service route and the dependency status surfaces in the UI.
+
 **Authentication:** none. `llama-server` is launched without `--api-key`, so any
 request that reaches the URL is served. Treat the StartOS LAN / Tor / tunnel
 boundary as the trust boundary. OpenAI client libraries still require *some*
@@ -199,6 +206,17 @@ the GGUF independently), though both processes will compete for CPU.
 | ID  | Type | Port | Path  | Purpose                                              |
 | --- | ---- | ---- | ----- | ---------------------------------------------------- |
 | `api` | api  | 8080 | `/v1` | OpenAI-compatible HTTP API (no auth).                |
+
+**URLs to use:**
+
+- **LAN / Tor / tunnel clients** — copy the URL from the StartOS UI's package
+  page (e.g. `http://bitnet.local:8080/v1`).
+- **Another service on the same StartOS server** — use the internal hostname
+  `http://bitnet.startos:8080/v1` (the documented
+  `http://<package-id>.startos:<internal-port>` pattern). The calling service
+  should declare `bitnet` as a dependency in its `startos/dependencies.ts` and
+  `manifest/index.ts` so StartOS wires the inter-service route and reflects
+  dependency status in the UI.
 
 The same port also serves `llama-server`'s built-in web chat UI at `/`. It is
 reachable if you visit the host URL without the `/v1` suffix, but it is not
