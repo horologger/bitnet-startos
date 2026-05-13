@@ -1,0 +1,1 @@
+BitNet runs Microsoft's 1-bit large language models on a CPU. It wraps `bitnet.cpp` — the official inference framework for 1.58-bit (ternary-weight) LLMs — and ships with the `bitnet-b1.58-2B-4T` model baked in. There is no web UI: you drive inference from a shell with `start-cli package attach bitnet`. Custom GGUF models can be placed in `/BitNet/models`.
